@@ -5,6 +5,12 @@ terraform {
       version = "~> 5.0"
     }
   }
+  backend "s3" {
+    bucket = "event-pipeline-tf"
+    key    = "event-pipeline/terraform.tfstate"
+    region = "ap-south-1"
+    dynamodb_table = "tf-lock-table"
+  }
 }
 
 provider "aws" {
