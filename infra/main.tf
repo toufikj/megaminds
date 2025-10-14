@@ -174,8 +174,13 @@ resource "aws_cloudwatch_log_subscription_filter" "ecs_to_lambda" {
   name            = "${var.project_name}-ecs-to-lambda"
   log_group_name  = aws_cloudwatch_log_group.ecs_log_group.name
   destination_arn = aws_lambda_function.log_processor.arn
-  filter_pattern  = "" # All log events
-  depends_on      = [aws_lambda_permission.allow_cloudwatch]
+  filter_pattern  = ""
+
+  depends_on = [
+    aws_lambda_permission.allow_cloudwatch,
+    aws_lambda_function.log_processor,
+    aws_cloudwatch_log_group.ecs_log_group
+  ]
 }
 
 
