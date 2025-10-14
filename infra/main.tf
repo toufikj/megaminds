@@ -88,8 +88,8 @@ resource "aws_ecs_task_definition" "nginx" {
   family                   = "${var.project_name}-nginx"
   network_mode             = "awsvpc"
   requires_compatibilities = ["FARGATE"]
-  cpu                      = "256"
-  memory                   = "512"
+  cpu                      = "512"
+  memory                   = "1024"
   execution_role_arn       = aws_iam_role.ecs_task_execution_role.arn
   task_role_arn            = aws_iam_role.ecs_task_role.arn
 
@@ -98,32 +98,14 @@ resource "aws_ecs_task_definition" "nginx" {
       name      = "nginx"
       image     = "nginx:latest"
       essential = true
-      portMappings = [
-        {
-          containerPort = 80
-          hostPort      = 80
-        }
-      ]
+      portMappings = [{ containerPort = 80, hostPort = 80 }]
+
       logConfiguration = {
-        logDriver = "awsfirelens"
+        logDriver = "awslogs"
         options = {
-          Name             = "s3"
-          region           = var.aws_region
-          bucket           = aws_s3_bucket.data_bucket.bucket
-          total_file_size  = "5M"
-          upload_timeout   = "60s"
-          s3_key_format    = "logs/$${TASK_ID}/$${YEAR}/$${MONTH}/$${DAY}/nginx-$${HOSTNAME}-$${UUID}.log"
-        }
-      }
-    },
-    {
-      name      = "log_router"
-      image     = "public.ecr.aws/aws-observability/aws-for-fluent-bit:latest"
-      essential = true
-      firelensConfiguration = {
-        type = "fluentbit"
-        options = {
-          "enable-ecs-log-metadata" = "true"
+          awslogs-group         = aws_cloudwatch_log_group.ecs_log_group.name
+          awslogs-region        = var.aws_region
+          awslogs-stream-prefix = "nginx"
         }
       }
     }
@@ -167,18 +149,39 @@ resource "aws_iam_role_policy_attachment" "lambda_basic_execution" {
   policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
 }
 
+# Log processor Lambda (CloudWatch trigger)
 resource "aws_lambda_function" "log_processor" {
   filename         = "../artifacts/log_processor.zip"
   function_name    = "${var.project_name}-log-processor"
   role             = aws_iam_role.lambda_role.arn
   handler          = "lambda_function.handler"
   runtime          = "python3.9"
+
   environment {
     variables = {
       BUCKET = aws_s3_bucket.data_bucket.bucket
     }
   }
 }
+
+# Permission for CloudWatch to invoke Lambda
+resource "aws_lambda_permission" "allow_cloudwatch" {
+  statement_id  = "AllowExecutionFromCloudWatch"
+  action        = "lambda:InvokeFunction"
+  function_name = aws_lambda_function.log_processor.function_name
+  principal     = "logs.${var.aws_region}.amazonaws.com"
+  source_arn    = aws_cloudwatch_log_group.ecs_log_group.arn
+}
+
+# CloudWatch Logs subscription filter
+resource "aws_cloudwatch_log_subscription_filter" "ecs_to_lambda" {
+  name            = "${var.project_name}-ecs-to-lambda"
+  log_group_name  = aws_cloudwatch_log_group.ecs_log_group.name
+  destination_arn = aws_lambda_function.log_processor.arn
+  filter_pattern  = "" # All log events
+  depends_on      = [aws_lambda_permission.allow_cloudwatch]
+}
+
 
 # S3 Event trigger for Lambda
 resource "aws_s3_bucket_notification" "s3_trigger" {
