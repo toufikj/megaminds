@@ -36,12 +36,16 @@ data "aws_iam_policy_document" "ecs_task_execution_policy" {
     actions = [
       "logs:CreateLogStream",
       "logs:PutLogEvents",
-      "s3:PutObject"
+      "s3:PutObject",
+      "s3:PutObjectAcl",
+      "s3:GetBucketLocation"
     ]
-    resources = ["*"]
+    resources = [
+      aws_s3_bucket.data_bucket.arn,
+      "${aws_s3_bucket.data_bucket.arn}/*"
+    ]
   }
 }
-
 resource "aws_iam_role" "ecs_task_execution_role" {
   name = "${var.project_name}-ecs-execution-role"
   assume_role_policy = jsonencode({
@@ -79,6 +83,7 @@ resource "aws_iam_role" "ecs_task_role" {
   })
 }
 
+
 resource "aws_ecs_task_definition" "nginx" {
   family                   = "${var.project_name}-nginx"
   network_mode             = "awsvpc"
@@ -93,9 +98,22 @@ resource "aws_ecs_task_definition" "nginx" {
       name      = "nginx"
       image     = "nginx:latest"
       essential = true
-      portMappings = [{ containerPort = 80, hostPort = 80 }]
+      portMappings = [
+        {
+          containerPort = 80
+          hostPort      = 80
+        }
+      ]
       logConfiguration = {
         logDriver = "awsfirelens"
+        options = {
+          Name             = "s3"
+          region           = var.aws_region
+          bucket           = aws_s3_bucket.data_bucket.bucket
+          total_file_size  = "5M"
+          upload_timeout   = "60s"
+          s3_key_format    = "logs/$${TASK_ID}/$${YEAR}/$${MONTH}/$${DAY}/nginx-$${HOSTNAME}-$${UUID}.log"
+        }
       }
     },
     {
@@ -104,19 +122,10 @@ resource "aws_ecs_task_definition" "nginx" {
       essential = true
       firelensConfiguration = {
         type = "fluentbit"
-      }
-      logConfiguration = {
-        logDriver = "awslogs"
         options = {
-          awslogs-group         = "/ecs/${var.project_name}"
-          awslogs-region        = var.aws_region
-          awslogs-stream-prefix = "firelens"
+          "enable-ecs-log-metadata" = "true"
         }
       }
-      environment = [
-        { name = "S3_BUCKET_NAME", value = aws_s3_bucket.data_bucket.bucket },
-        { name = "AWS_REGION", value = var.aws_region }
-      ]
     }
   ])
 }
@@ -214,6 +223,10 @@ resource "aws_cloudwatch_event_rule" "daily_rule" {
 resource "aws_cloudwatch_event_target" "daily_target" {
   rule = aws_cloudwatch_event_rule.daily_rule.name
   arn  = aws_lambda_function.report_generator.arn
+}
+resource "aws_cloudwatch_log_group" "ecs_log_group" {
+  name              = "/ecs/event-pipeline"
+  retention_in_days = 7
 }
 
 resource "aws_lambda_permission" "allow_eventbridge" {
