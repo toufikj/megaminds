@@ -251,17 +251,20 @@ resource "aws_iam_role_policy" "lambda_s3_access" {
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [
+      # List permissions - bucket-level only
       {
-        Effect = "Allow"
-        Action = [
-          "s3:ListBucket",
+        Effect   = "Allow"
+        Action   = ["s3:ListBucket"]
+        Resource = aws_s3_bucket.data_bucket.arn
+      },
+      # Object-level permissions
+      {
+        Effect   = "Allow"
+        Action   = [
           "s3:GetObject",
           "s3:PutObject"
         ]
-        Resource = [
-          aws_s3_bucket.data_bucket.arn,
-          "${aws_s3_bucket.data_bucket.arn}/*"
-        ]
+        Resource = "${aws_s3_bucket.data_bucket.arn}/*"
       }
     ]
   })
