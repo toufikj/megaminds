@@ -34,16 +34,12 @@ resource "random_id" "suffix" {
 data "aws_iam_policy_document" "ecs_task_execution_policy" {
   statement {
     actions = [
+      "logs:CreateLogGroup",
       "logs:CreateLogStream",
       "logs:PutLogEvents",
-      "s3:PutObject",
-      "s3:PutObjectAcl",
-      "s3:GetBucketLocation"
+      "s3:PutObject"
     ]
-    resources = [
-      aws_s3_bucket.data_bucket.arn,
-      "${aws_s3_bucket.data_bucket.arn}/*"
-    ]
+    resources = ["*"]
   }
 }
 resource "aws_iam_role" "ecs_task_execution_role" {
