@@ -165,8 +165,11 @@ resource "aws_lambda_permission" "allow_cloudwatch" {
   statement_id  = "AllowExecutionFromCloudWatch"
   action        = "lambda:InvokeFunction"
   function_name = aws_lambda_function.log_processor.function_name
-  principal     = "logs.${var.aws_region}.amazonaws.com"
-  source_arn    = aws_cloudwatch_log_group.ecs_log_group.arn
+  # CloudWatch Logs uses the principal "logs.amazonaws.com" regardless of region.
+  principal     = "logs.amazonaws.com"
+  # When granting permission for log subscriptions, include the stream wildcard
+  # so the source ARN matches log streams under the log group.
+  source_arn    = "${aws_cloudwatch_log_group.ecs_log_group.arn}:*"
 }
 
 # CloudWatch Logs subscription filter
